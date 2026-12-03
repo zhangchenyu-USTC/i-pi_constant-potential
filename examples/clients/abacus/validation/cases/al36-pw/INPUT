@@ -1,7 +1,6 @@
 INPUT_PARAMETERS
 socket_driver 1
 chg_extrap first-order
-out_ndigits 12
 pseudo_dir ./PP_ORB
 nbands 80
 calculation scf

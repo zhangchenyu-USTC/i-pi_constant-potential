@@ -75,7 +75,6 @@ def inputs(
         cal_stress=0,
         chg_extrap="first-order",
         out_pot="2 12",
-        out_ndigits=12,
     )
     if socket_mode:
         parameters["socket_driver"] = 1

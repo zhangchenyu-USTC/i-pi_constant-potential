@@ -93,9 +93,9 @@ def run_native(directory, binary, basis, mode):
             md_dt=0.1,
             md_tfirst=300,
             md_seed=17,
-            md_dumpfreq=1,
-            dump_force=1,
-            dump_vel=1,
+            out_freq_ion=1,
+            out_stru=1,
+            out_app_flag=1,
         )
     else:
         extra.update(relax_nmax=3, force_thr=1e-12)
@@ -113,21 +113,49 @@ def run_native(directory, binary, basis, mode):
     assert "Sending extras JSON" not in text
     assert "CHGDATA" not in text
     energy = float(re.findall(r"!FINAL_ETOT_IS\s+([-+\d.eE]+)", text)[-1]) / (2 * RY_EV)
-    forces = []
-    for block in text.split("TOTAL-FORCE (eV/Angstrom)")[1:]:
-        rows = re.findall(r"Si\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)", block)[
-            :2
-        ]
-        assert len(rows) == 2
-        forces.append(np.array(rows, dtype=float) * BOHR_A / (2 * RY_EV))
-    assert len(forces) >= 2, "native run must evaluate more than its initial geometry"
     trajectory = None
     if mode == "md":
-        dump = (directory / "OUT.ABACUS/MD_dump").read_text()
-        assert re.findall(r"MDSTEP:\s+(\d+)", dump) == ["0", "1", "2"]
-        rows = re.findall(r"^\s*\d+\s+Si\s+(.+)$", dump, flags=re.MULTILINE)
-        trajectory = np.array([[float(value) for value in row.split()] for row in rows])
+        from abacuslite.io.latestio import read_traj_from_md_stru
+
+        output = directory / "OUT.ABACUS"
+        structure = (output / "STRU").read_text()
+        assert re.findall(r"^# MD step (\d+)", structure, re.MULTILINE) == [
+            "1",
+            "2",
+            "3",
+        ]
+        frames = read_traj_from_md_stru(output, text.splitlines())
+        assert [frame["step"] for frame in frames] == [1, 2, 3]
+        assert all(frame["elem"] == ["Si", "Si"] for frame in frames)
+        positions = np.concatenate([frame["coords"] for frame in frames])
+        forces = np.array([frame["forces"] for frame in frames])
+        assert forces.shape == (3, 2, 3)
+        # The STRU reader exposes coordinates and forces, but not its atomic-unit velocities.
+        velocities = np.array(
+            [
+                [
+                    float(value)
+                    for value in line.split(" v ", 1)[1].split(" f ", 1)[0].split()
+                ]
+                for line in structure.splitlines()
+                if " v " in line and " f " in line
+            ]
+        )
+        assert velocities.shape == (6, 3)
+        # Use ABACUS's ANGSTROM_AU and AU_to_FS to retain the original Angstrom/fs comparison.
+        velocities /= 1.8897270 * 2.418884326505e-2
+        trajectory = np.column_stack((positions, forces.reshape(-1, 3), velocities))
         assert trajectory.shape == (6, 9)
+        forces = forces * BOHR_A / (2 * RY_EV)
+    else:
+        forces = []
+        for block in text.split("TOTAL-FORCE (eV/Angstrom)")[1:]:
+            rows = re.findall(
+                r"Si\d+\s+([-+\d.eE]+)\s+([-+\d.eE]+)\s+([-+\d.eE]+)", block
+            )[:2]
+            assert len(rows) == 2
+            forces.append(np.array(rows, dtype=float) * BOHR_A / (2 * RY_EV))
+    assert len(forces) >= 2, "native run must evaluate more than its initial geometry"
     return energy, np.array(forces), trajectory
 
 
@@ -150,7 +178,7 @@ def test_native_dynamics_matches_ordinary_build(tmp_path, basis, mode):
         assert np.max(delta[:3]) < 1e-7
         assert np.max(delta[3:6]) * BOHR_A / (2 * RY_EV) < 1e-5
         assert np.max(delta[6:]) < 1e-7
-        evidence["md_dump_max_error"] = delta.tolist()
+        evidence["md_trajectory_max_error"] = delta.tolist()
     (tmp_path / "native-comparison.json").write_text(
         json.dumps(evidence, indent=2) + "\n"
     )

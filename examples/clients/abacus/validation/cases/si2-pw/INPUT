@@ -15,6 +15,5 @@ cal_force 1
 cal_stress 0
 chg_extrap first-order
 out_pot 0
-out_ndigits 12
 socket_driver 1
 imp_sol 1

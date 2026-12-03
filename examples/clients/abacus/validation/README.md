@@ -4,11 +4,12 @@ This directory contains the Si2 PW/LCAO examples, the Al36 electrode
 examples, and the real-client regression suite. ABACUS keeps the focused
 C++ unit tests alongside its source.
 
-The current PR source uses upstream commit
-`e58ffe5e40f8e70713aa879f40da07fe591d5294`. It passes each electronic request
-through a temporary, non-owning `UnitCell` pointer instead of adding ESolver
-interfaces. The included `abacus-develop-constant-potential.patch` remains on
-`d20090cc137fdc3b3baddd9217f792bb7af922d7` and does not contain this refactor.
+The current tests target PR source merged with upstream commit
+`80bf37e3880734071a0928460d636a87aa2c3f9e`. Socket-specific PW/LCAO adapters
+own the temporary electronic request slot and call free functions in
+`source_estate`; ESolver headers and `UnitCell` match upstream.
+The included `abacus-develop-constant-potential.patch` remains on
+`d20090cc137fdc3b3baddd9217f792bb7af922d7` and does not contain these updates.
 The beta10 patch in main uses its separate beta10 baseline. Build the original
 reference from the same upstream revision as the candidate being tested.
 Earlier validation commits remain available at their fixed links.
@@ -51,18 +52,23 @@ build the executables. Configure both ABACUS executables:
 ```bash
 export ABACUS_CP_EXECUTABLE=/path/to/modified/abacus
 export ABACUS_REFERENCE_EXECUTABLE=/path/to/original/abacus
+export ABACUS_SOURCE_ROOT=/path/to/current-abacus-source
 export ABACUS_PP_ORB=/path/to/abacus-source/tests/PP_ORB
+export PYTHONPATH="$ABACUS_SOURCE_ROOT/interfaces/ASE_interface${PYTHONPATH:+:$PYTHONPATH}"
 bash tests/run_develop_core.sh /path/to/new-test-output
 ```
 
 Both executables should use the same compiler, MPI library, and optional
-features. For the current PR, use the e58 baseline; for the included develop
-patch, use d200 and apply the patch only to the candidate.
+features. For the current PR, use the `80bf37e3` baseline. These tests use
+the current native STRU trajectory output and omit removed INPUT parameters
+such as `out_ndigits` and `md_dumpfreq`. Use the corresponding historical
+validation checkout when testing the included older develop patch.
 Load their runtime libraries in the shell before running the tests. Use this
 i-PI checkout for the server as well as the examples.
 
-`run_develop_core.sh` currently selects **52 checks**: 46 core checks and six
-PW/LCAO output-mode checks. These include Makov–Payne electronic-control
+`run_develop_core.sh` currently selects **65 checks with MPI4**, or **63 with
+MPI1**, which deselects two multi-rank k-point-pool cases. These include six
+PW/LCAO output-mode checks, Makov–Payne electronic-control
 rejection, ordinary SCF/socket comparisons, and `out_app_flag=0/1/2` with
 `out_freq_ion=2` on the current PR baseline.
 They cover dynamic electron counts and positions,
@@ -87,14 +93,15 @@ the same environment. Set `ABACUS_TEST_RANKS=1` for serial checks, or use
 `ABACUS_TEST_RANKS=4` for the full suite's parallel cases. The reference
 executable is a separate, unmodified ABACUS build.
 
-## Compare the electronic-step refactor
+## Compare candidate updates
 
 Keep the executable and data paths above, with the current PR as the candidate
-and unmodified e58 as the reference. Set the additional executable to a build
-of PR commit `977f6b8770ec5f1c9e9721728a828ebf6fa7d717`, before this refactor:
+and unmodified `80bf37e3` as the reference. Set the additional executable to
+the previous candidate build. The 2026-12-03 merge comparison uses PR commit
+`f341e5788303bf703b4fde0e7db48fdf87d5538c` as that previous build:
 
 ```bash
-export ABACUS_PREVIOUS_EXECUTABLE=/path/to/pre-refactor/abacus
+export ABACUS_PREVIOUS_EXECUTABLE=/path/to/previous-candidate/abacus
 export ABACUS_TEST_IPI_ROOT=/path/to/i-pi-constant-potential
 export ABACUS_REQUIRE_REAL_TESTS=1 ABACUS_TEST_RANKS=4
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
@@ -109,7 +116,7 @@ coordinate change at unchanged electron count. The local validation passed
 all four cases: the 20 frame pairs had zero differences in energy, forces,
 occupations, Fermi level, reference potential, and work function. Reference
 potential sampling stays after force evaluation, preserving the electric-field
-state used for forces. These four checks are separate from the 52 core checks.
+state used for forces. These four checks are separate from the 65 core checks.
 
 ## Focused C++ checks
 
@@ -118,10 +125,10 @@ electronic-control tests using their current module names:
 
 ```bash
 cmake --build build --target MODULE_ESTATE_electronic_occupations_test \
-  MODULE_ESTATE_electrostatic_potential_test MODULE_RELAX_socket_driver_test \
+  MODULE_ESTATE_elpot_test MODULE_RELAX_socket_driver_test \
   MODULE_RELAX_socket_constant_potential_test
 OMP_NUM_THREADS=1 ctest --test-dir build --output-on-failure \
-  -R 'electronic_occupations|electrostatic_potential|MODULE_RELAX_socket_(driver|constant_potential)'
+  -R 'electronic_occupations|MODULE_ESTATE_elpot|MODULE_RELAX_socket_(driver|constant_potential)'
 ```
 
 This selects six CTest targets, including MPI 1/4 occupation and potential

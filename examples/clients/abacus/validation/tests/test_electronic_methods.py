@@ -259,7 +259,7 @@ def test_legacy_dftu_forces_rejected_before_scf(tmp_path):
 
 
 @pytest.mark.parametrize("separate_loop", [0, 1])
-def test_pw_hybrid_meta_requires_upstream_tau_support(tmp_path, separate_loop):
+def test_pw_hybrid_meta_is_outside_supported_scope(tmp_path, separate_loop):
     inputs(
         tmp_path,
         "pw",
@@ -281,8 +281,5 @@ def test_pw_hybrid_meta_requires_upstream_tau_support(tmp_path, separate_loop):
             client.read(12)
         assert client.process.wait(timeout=30) != 0
     text = (tmp_path / "abacus.log").read_text()
-    assert (
-        "upstream kinetic-energy-density updates do not handle hybrid functionals"
-        in text
-    )
+    assert "constant-potential PW hybrid meta-GGA is unsupported" in text
     assert "@IPI DRIVER: Sending extras JSON" not in text
